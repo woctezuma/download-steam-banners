@@ -3,8 +3,6 @@ from time import time
 
 import cv2 as cv
 import numpy as np
-from keras.applications.mobilenet import MobileNet, decode_predictions, preprocess_input
-from keras.preprocessing.image import img_to_array, load_img
 from matplotlib import pyplot as plt
 
 from build_search_index import app_id_to_image_filename, list_app_ids
@@ -91,6 +89,8 @@ def convert_label_database(target_pooling=None):
 
 
 def load_keras_model(include_top=True, pooling='avg'):
+    from keras.applications.mobilenet import MobileNet
+
     # The function argument allows to choose whether to include the last model layer for label prediction.
 
     # Reference: https://github.com/keras-team/keras-applications/blob/master/keras_applications/mobilenet.py
@@ -119,6 +119,9 @@ def load_keras_model(include_top=True, pooling='avg'):
 
 
 def label_image(image, model, verbose=False):
+    from keras.applications.mobilenet import decode_predictions, preprocess_input
+    from keras.utils import img_to_array
+
     # Reference: https://github.com/glouppe/blackbelt/
 
     # convert the image pixels to a numpy array
@@ -174,7 +177,7 @@ def build_feature_index(
     frozen_app_ids = None
 
     if save_keras_output:
-        Y_hat = np.zeros((num_games, np.product(model.output_shape[1:])))
+        Y_hat = np.zeros((num_games, np.prod(model.output_shape[1:])))
 
         try:
             frozen_Y_hat = np.load(get_label_database_filename(pooling))
@@ -221,6 +224,8 @@ def build_feature_index(
         image_filename = app_id_to_image_filename(app_id, data_folder=data_folder)
 
         if Y_hat is not None:
+            from keras.utils import load_img
+
             image = load_img(image_filename, target_size=target_model_size)
             yhat = label_image(image, model)  # runtime: 1 second
             Y_hat[counter, :] = yhat.flatten()

@@ -4,110 +4,157 @@
 [![Code coverage][codecov-image]][codecov]
 [![Code Quality][codacy-image]][codacy]
 
-This repository contains Python code to retrieve Steam games with similar store banners.
+This repository contains Python code to download Steam store images and retrieve games with similar store banners.
 
 ![Similar banners with cosine similarity and average pooling](https://github.com/woctezuma/download-steam-banners/wiki/img/LVUG4Gb.png)
 
 ## Requirements
 
--   Install the latest version of [Python 3.X](https://www.python.org/downloads/). For CNTK, you will need Python 3.6.
--   Install the required packages:
+- Python 3.12.
+- On Debian or Ubuntu, the OpenCV runtime libraries:
 
 ```bash
-pip install -r requirements.txt
+sudo apt-get update
+sudo apt-get install --yes libgl1 libglib2.0-0
 ```
 
-On Windows, the most recent version of OpenCV can also be downloaded from [this repository](https://www.lfd.uci.edu/~gohlke/pythonlibs/). To install it:
+## Setup
+
+Create and activate a virtual environment, then install the core dependencies:
 
 ```bash
-pip install opencv_python-4.0.1-cp36-cp36m-win_amd64.whl
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-## Data
+On Windows, activate the environment with `.venv\Scripts\activate` instead.
 
-A data snapshot from February 2019 is available in [`download-steam-banners-data/`](https://github.com/woctezuma/download-steam-banners-data).
+The core dependencies support downloading, resizing, image hashes, and ORB features. MobileNet feature extraction is optional and uses Keras 3 with TensorFlow:
 
-Otherwise, you would have to:
-1.   download app details with [`steam-api`](https://github.com/woctezuma/steam-api),
-2.   parse app details to find the banner URL of each game,
-3.   download the banners with [`download_steam_banners.py`](download_steam_banners.py).
-
-Alternatively, run [this IPython notebook][download_steam_banners]. 
-[![Open In Colab][colab-badge]][download_steam_banners]
-A list of of appIDs (tied to games) is first downloaded via [SteamSpy API](https://github.com/woctezuma/steamspypi).
-Then banner URLs are directly inferred from appIDs, without relying on app details.
-
-## Usage
-
-Store banners are resized to 128x128 with [`batch_resize_images.py`](batch_resize_images.py).
-
-To retrieve Steam games with similar store banners, image features are:
-1.   extracted by [a neural net](https://keras.io/applications/#models-for-image-classification-with-weights-trained-on-imagenet) with [`build_feature_index.py`](build_feature_index.py),
-2.   either concatenated, or merged via a pooling process (average or maximum pooling),
-3.   compared based on cosine similarity or Minkowski distance with [`retrieve_similar_features.py`](retrieve_similar_features.py).
-
-Alternatively:
--   [image hashes](https://github.com/JohannesBuchner/imagehash) could be computed with `build_search_index.py` and `retrieve_similar_banners.py`,
--   different image features could be computed, e.g. [ORB descriptors](https://docs.opencv.org/master/dc/dc3/tutorial_py_matcher.html) with `build_feature_index.py` and `retrieve_similar_features.py`.
-
-## Caveat
-
-Fill-in the path to `steam-api/data/appdetails/` in `download_steam_banners.py`.
-If you use [PyCharm](https://www.jetbrains.com/pycharm/) on Windows, you could just mention your Windows username as follows:
-
-```python
-def get_user_name():
-    user_name = 'Woctezuma' # <--- here
-    return user_name
+```bash
+python -m pip install -r requirements-ml.txt
 ```
+
+## Input data
+
+A data snapshot from February 2019 is available in [`download-steam-banners-data`](https://github.com/woctezuma/download-steam-banners-data).
+
+To download your own images, first obtain app details with [`steam-api`](https://github.com/woctezuma/steam-api). The downloader expects this layout by default:
+
+```text
+data/
+├── successful_appIDs.txt
+└── appdetails/
+    ├── appID_620.json
+    ├── appID_730.json
+    └── ...
+```
+
+`successful_appIDs.txt` contains one numeric Steam appID per line. Each app-details JSON file contains fields such as `type`, `header_image`, `background`, and `screenshots`.
+
+## Quickstart
+
+### 1. Download banners
+
+```bash
+python download_steam_banners.py --input-dir data --output-dir data
+```
+
+Existing images are skipped. Downloads use five concurrent requests by default, a 30-second timeout, and two retries for temporary network or server failures. Completed responses are written to `.part` files and atomically renamed to `.jpg`.
+
+Useful options include:
+
+```bash
+python download_steam_banners.py \
+  --input-dir data \
+  --output-dir data \
+  --concurrency 8 \
+  --timeout 60 \
+  --retries 3
+```
+
+Run `python download_steam_banners.py --help` for all options. The command exits with a nonzero status if any requested download fails.
+
+### 2. Resize banners
+
+```bash
+python batch_resize_images.py
+```
+
+This reads `data/*.jpg` and writes 128×128 images to `128x128/`.
+
+### 3. Build a MobileNet index and retrieve similar games
+
+Install `requirements-ml.txt` first, then run:
+
+```bash
+python build_feature_index.py
+python retrieve_similar_features.py
+```
+
+The first command reads `128x128/` and writes feature arrays to `features/`. The second compares query banners with that index. The default query list is obtained through SteamSpy, and the first model run downloads the MobileNet weights.
+
+## Other image types
+
+Download thumbnails, full screenshots, or background images with:
+
+```bash
+python download_steam_banners.py --image-type screenshot --screenshot-index 0
+python download_steam_banners.py --image-type screenshot --screenshot-index 0 --full-screenshot
+python download_steam_banners.py --image-type background
+```
+
+Screenshots and backgrounds are written to separate subdirectories under the output directory.
+
+## Alternative image matching
+
+Image hashes are useful for detecting duplicates:
+
+```bash
+python build_search_index.py
+```
+
+This reads `data/*.jpg` and writes hash indexes to `hash/`. See `retrieve_similar_banners.py` for hash-based queries.
+
+ORB descriptors do not require the optional MobileNet dependencies. See `build_feature_index.py` and `retrieve_similar_features.py` for ORB-based feature extraction and retrieval. Keras is imported only when neural features are requested.
+
+For neural features, `retrieve_similar_features.py` supports cosine similarity or Minkowski distance and concatenation, average pooling, or maximum pooling. Cosine similarity avoids unstable matches from feature vectors with norms close to zero.
+
+## Tests
+
+Install the test tools and run the offline test suite:
+
+```bash
+python -m pip install flake8 pytest pytest-cov
+pytest tests.py
+flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+```
+
+The tests use temporary directories and mocked HTTP responses; they do not download Steam data or MobileNet weights.
 
 ## Results
 
-### Similar games
+Example results obtained with MobileNet are available on the [project wiki](https://github.com/woctezuma/download-steam-banners/wiki). The wiki also describes how [`find_unique_games.py`](find_unique_games.py) highlights games whose closest banner similarity falls below a threshold.
 
-Results obtained with a neural net ([MobileNet](https://github.com/keras-team/keras-applications/blob/master/keras_applications/mobilenet.py)) are shown [on the Wiki](https://github.com/woctezuma/download-steam-banners/wiki).
-
-Results obtained with alternative methods are not shown:
--   image hashes are mostly useful to detect duplicates,
--   ORB descriptors seem less relevant than the features obtained with MobileNet. 
-
-An in-depth commentary is provided [on the Wiki](https://github.com/woctezuma/download-steam-banners/wiki/Commentary).
-Overall, I would suggest to match features with:
--   cosine similarity, to avoid having to deal with weird matches of feature vectors with a norm close to zero,
--   either [concatenation](https://github.com/woctezuma/download-steam-banners/wiki/top_100_cosine_similarity) or [average pooling](https://github.com/woctezuma/download-steam-banners/wiki/top_100_cosine_similarity_with_average_pooling): with concatenation, the banner layout greatly constrains the matching.
-
-### Unique games
-
-It is possible to highlight games with *unique* store banners, by applying a threshold to similarity values output by the algorithm.
-This is done in [`find_unique_games.py`](find_unique_games.py):
--   cosine similarity is used to compare features,
--   a game is *unique* if the similarity score between a query game and its most similar game (other than itself) is lower than or equal to an arbitrary threshold.
-
-Results are shown [here](https://github.com/woctezuma/download-steam-banners/wiki/Unique_Games).
+Image hashes are mostly useful for duplicate detection. ORB descriptors and neural features can be compared with `retrieve_similar_features.py`.
 
 ## References
 
--   [`match-steam-banners`](https://github.com/woctezuma/match-steam-banners): retrieve Steam games with similar store **banners** using MobileNet v3,
--   [`download-steam-screenshots`](https://github.com/woctezuma/download-steam-screenshots): retrieve Steam games with similar store **screenshots**,
--   [Zhang, Richard, et al. "The unreasonable effectiveness of deep features as a perceptual metric." Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition. 2018.](https://github.com/richzhang/PerceptualSimilarity)
--   [Image hashes](https://github.com/JohannesBuchner/imagehash)
--   [Another Github repository about image similarity](https://github.com/ankonzoid/artificio)
+- [`match-steam-banners`](https://github.com/woctezuma/match-steam-banners): retrieve similar Steam banners using MobileNet v3.
+- [`download-steam-screenshots`](https://github.com/woctezuma/download-steam-screenshots): retrieve similar Steam screenshots.
+- [The unreasonable effectiveness of deep features as a perceptual metric](https://github.com/richzhang/PerceptualSimilarity).
+- [`imagehash`](https://github.com/JohannesBuchner/imagehash).
+- [`artificio`](https://github.com/ankonzoid/artificio): another image-similarity project.
 
 <!-- Definitions -->
 
 [build]: <https://github.com/woctezuma/download-steam-banners/actions>
 [build-image]: <https://github.com/woctezuma/download-steam-banners/workflows/Python package/badge.svg?branch=master>
 
-[pyup]: <https://pyup.io/repos/github/woctezuma/download-steam-banners/>
-[dependency-image]: <https://pyup.io/repos/github/woctezuma/download-steam-banners/shield.svg>
-[python3-image]: <https://pyup.io/repos/github/woctezuma/download-steam-banners/python-3-shield.svg>
-
 [codecov]: <https://codecov.io/gh/woctezuma/download-steam-banners>
 [codecov-image]: <https://codecov.io/gh/woctezuma/download-steam-banners/branch/master/graph/badge.svg>
 
 [codacy]: <https://app.codacy.com/gh/woctezuma/download-steam-banners>
 [codacy-image]: <https://api.codacy.com/project/badge/Grade/c3ff7d48630544209f3adf29b03e1048>
-
-[download_steam_banners]: <https://colab.research.google.com/github/woctezuma/google-colab/blob/master/download_steam_banners.ipynb>
-
-[colab-badge]: <https://colab.research.google.com/assets/colab-badge.svg>
