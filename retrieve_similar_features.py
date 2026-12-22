@@ -8,7 +8,6 @@ import aiohttp
 import cv2 as cv
 import numpy as np
 import steamspypi
-from keras.preprocessing.image import load_img
 from sklearn.neighbors import NearestNeighbors
 
 from build_feature_index import (
@@ -67,6 +66,8 @@ def retrieve_similar_features(
     image_filename = app_id_to_image_filename(query_app_id, data_folder=data_folder)
 
     if keras_model is not None:
+        from keras.utils import load_img
+
         if images_are_store_banners and not Path(image_filename).exists():
             print(
                 'File {} not found: appID {} likely unavailable in this region.'.format(
